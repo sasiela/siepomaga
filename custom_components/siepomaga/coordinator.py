@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .const import (
     API_PERMALINKS_URL,
@@ -138,15 +139,15 @@ def _parse_api_response(data: object, url: str, slug: str) -> FundraiserData | N
 
 
 def _compute_daily_donations(
-    totals: dict[str, dict[str, int]], slug: str, current_raised: int | None
+    totals: dict[str, dict[str, int]], slug: str, current_raised: int | None, today: date
 ) -> tuple[list[dict[str, int | str]], int]:
     """Dla danego sluga: lista {date, amount} z ostatnich dni + kwota wpływu dziś (PLN).
     Kwota „dziś” jest podawana tylko gdy mamy zapisany total z wczoraj (po pełnym dniu)."""
     if current_raised is None:
         return [], 0
     by_slug = totals.get(slug) or {}
-    today_str = date.today().isoformat()
-    yesterday_str = (date.today() - timedelta(days=1)).isoformat()
+    today_str = today.isoformat()
+    yesterday_str = (today - timedelta(days=1)).isoformat()
     # Dopiero gdy mamy wczorajszy total, liczymy wpływ dziś; inaczej 0 (np. pierwszy dzień po instalacji)
     today_pln = (
         current_raised - by_slug[yesterday_str]
@@ -187,6 +188,7 @@ class SiePomagaCoordinator(DataUpdateCoordinator[FundraiserData]):
         self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self.daily_donations_list: list[dict[str, int | str]] = []
         self.today_donation_pln: int = 0
+        self.daily_reset: datetime | None = None
 
         super().__init__(
             hass,
@@ -212,7 +214,8 @@ class SiePomagaCoordinator(DataUpdateCoordinator[FundraiserData]):
         by_slug = slugs.get(self.slug)
         if not isinstance(by_slug, dict):
             by_slug = {}
-        today_str = date.today().isoformat()
+        day_start = dt_util.now().replace(hour=0, minute=0, second=0, microsecond=0, fold=0)
+        today_str = day_start.date().isoformat()
         by_slug[today_str] = raised_pln
         sorted_dates = sorted(by_slug.keys())
         if len(sorted_dates) > MAX_DAYS_STORED:
@@ -222,8 +225,9 @@ class SiePomagaCoordinator(DataUpdateCoordinator[FundraiserData]):
         raw["slugs"] = slugs
         await self._store.async_save(raw)
         self.daily_donations_list, self.today_donation_pln = _compute_daily_donations(
-            slugs, self.slug, raised_pln
+            slugs, self.slug, raised_pln, day_start.date()
         )
+        self.daily_reset = day_start
 
     async def _async_update_data(self) -> FundraiserData:
         session = async_get_clientsession(self.hass)

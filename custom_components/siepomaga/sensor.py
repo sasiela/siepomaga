@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -89,7 +90,7 @@ SENSOR_DESCRIPTIONS: tuple[SiePomagaSensorEntityDescription, ...] = (
         icon="mdi:chart-bar",
         native_unit_of_measurement="PLN",
         device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL,
     ),
 )
 
@@ -186,6 +187,11 @@ class SiePomagaDailyInflowSensor(CoordinatorEntity[SiePomagaCoordinator], Sensor
             name=f"SiePomaga {self.coordinator.slug}",
             configuration_url=self.coordinator.url,
         )
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Start of the local day associated with the latest daily total."""
+        return self.coordinator.daily_reset
 
     @property
     def native_value(self) -> int | None:
