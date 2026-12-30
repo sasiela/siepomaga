@@ -68,12 +68,13 @@ def _parse_api_response(data: object, url: str, slug: str) -> FundraiserData | N
             if isinstance(organization, dict):
                 steady_source = organization
 
-    needy = target.get("needy")
-    if source is None and isinstance(needy, dict):
-        cause = needy.get("cause")
-        if isinstance(cause, dict):
-            source = cause
-            steady_source = needy
+    if source is None:
+        for key in ("needy", "campaign"):
+            entry = target.get(key)
+            if isinstance(entry, dict) and isinstance(entry.get("cause"), dict):
+                source = entry["cause"]
+                steady_source = entry
+                break
 
     if source is None:
         return None
